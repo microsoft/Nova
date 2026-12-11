@@ -100,6 +100,11 @@ impl<E: Engine> SumcheckProof<E> {
     }
 
     for i in 0..self.compressed_polys.len() {
+      // a deserialized proof can carry a polynomial with no coefficients
+      if self.compressed_polys[i].is_empty() {
+        return Err(NovaError::InvalidSumcheckProof);
+      }
+
       let poly = self.compressed_polys[i].decompress(&e);
 
       // verify degree bound
@@ -1260,5 +1265,36 @@ pub mod eq_sumcheck {
       let (left, right) = vec[i].split_at(half_size);
       left.par_iter().zip_eq(right.par_iter())
     })
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::provider::PallasEngine;
+
+  type E = PallasEngine;
+  type Scalar = <E as Engine>::Scalar;
+
+  /// A `SumcheckProof` can be deserialized with round polynomials of any length,
+  /// so `verify` has to reject one that has no coefficients instead of indexing into it.
+  #[test]
+  fn test_verify_rejects_empty_round_polynomial() {
+    // p(x) = 2x^2 + 3x + 1, so p(0) + p(1) = 1 + 6 = 7
+    let evals = [Scalar::ONE, Scalar::from(6), Scalar::from(2)];
+    let well_formed = UniPoly::from_evals_deg2(&evals).compress();
+    let claim = evals[0] + evals[1];
+    let mut transcript = <E as Engine>::TE::new(b"test");
+    assert!(SumcheckProof::<E>::new(vec![well_formed])
+      .verify(claim, 1, 2, &mut transcript)
+      .is_ok());
+
+    let empty: CompressedUniPoly<Scalar> =
+      serde_json::from_str(r#"{"coeffs_except_linear_term":[]}"#).unwrap();
+    let mut transcript = <E as Engine>::TE::new(b"test");
+    assert!(matches!(
+      SumcheckProof::<E>::new(vec![empty]).verify(claim, 1, 2, &mut transcript),
+      Err(NovaError::InvalidSumcheckProof)
+    ));
   }
 }

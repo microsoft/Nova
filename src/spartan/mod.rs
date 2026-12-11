@@ -442,7 +442,10 @@ pub fn batch_eval_verify<E: Engine>(
   use polys::eq::EqPolynomial;
 
   let num_claims = u_vec.len();
-  assert_eq!(evals_batch.len(), num_claims);
+  // `evals_batch` comes from the proof
+  if evals_batch.len() != num_claims {
+    return Err(NovaError::InvalidSumcheckProof);
+  }
 
   let rho = transcript.squeeze(b"r")?;
   let powers_of_rho = powers::<E>(&rho, num_claims);
@@ -556,5 +559,37 @@ mod batch_invert_tests {
     let res_2 = batch_invert(&v);
 
     assert_eq!(res_1, res_2)
+  }
+}
+
+#[cfg(test)]
+mod batch_eval_verify_tests {
+  use super::*;
+  use crate::provider::PallasEngine;
+
+  type E = PallasEngine;
+  type Scalar = <E as Engine>::Scalar;
+
+  /// `evals_batch` comes from the proof, so a length that differs from the number
+  /// of claims has to be an error and not a panic.
+  #[test]
+  fn test_batch_eval_verify_rejects_wrong_evals_length() {
+    let instance = || PolyEvalInstance::<E> {
+      c: Commitment::<E>::default(),
+      x: vec![Scalar::ZERO],
+      e: Scalar::ZERO,
+    };
+    let sc_proof_batch = sumcheck::SumcheckProof::<E>::new(vec![]);
+
+    for evals_batch in [vec![], vec![Scalar::ZERO], vec![Scalar::ZERO; 3]] {
+      let mut transcript = <E as Engine>::TE::new(b"test");
+      let res = batch_eval_verify(
+        vec![instance(), instance()],
+        &mut transcript,
+        &sc_proof_batch,
+        &evals_batch,
+      );
+      assert!(matches!(res, Err(NovaError::InvalidSumcheckProof)));
+    }
   }
 }

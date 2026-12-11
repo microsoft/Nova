@@ -155,6 +155,12 @@ impl<Scalar: PrimeField + CustomSerdeTrait> UniPoly<Scalar> {
 }
 
 impl<Scalar: PrimeField + CustomSerdeTrait> CompressedUniPoly<Scalar> {
+  /// Returns true if there are no coefficients. Only a deserialized value can be
+  /// in this state, and `decompress` cannot be called on it.
+  pub(crate) fn is_empty(&self) -> bool {
+    self.coeffs_except_linear_term.is_empty()
+  }
+
   /// Decompresses the polynomial by recovering the linear term using the hint.
   /// We require eval(0) + eval(1) = hint, so we can solve for the linear term as:
   /// linear_term = hint - 2 * constant_term - deg2 term - deg3 term
